@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>通讯录内部查询系统</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background-color: #f3f4f6; margin: 0; padding: 20px; color: #1f2937; }
+        .container { max-width: 800px; margin: 0 auto; background-color: #ffffff; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); display: none; /* 默认隐藏内容 */ }
+        h1 { text-align: center; color: #111827; margin-bottom: 20px; font-size: 24px; }
+        
+        /* 登录遮罩层 */
+        #loginOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #1f2937; display: flex; align-items: center; justify-content: center; flex-direction: column; z-index: 100; }
+        .login-box { background: white; padding: 30px; border-radius: 12px; text-align: center; width: 90%; max-width: 350px; }
+        .login-input { width: 100%; padding: 12px; margin: 15px 0; border: 2px solid #e5e7eb; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        .login-btn { background: #2563eb; color: white; border: none; padding: 12px 0; width: 100%; border-radius: 8px; font-size: 16px; cursor: pointer; }
+        
+        /* 搜索框样式 */
+        .search-box { margin-bottom: 20px; position: sticky; top: 0; background: white; padding: 10px 0; z-index: 10; }
+        input[type="text"] { width: 100%; padding: 12px 15px; font-size: 16px; border: 2px solid #e5e7eb; border-radius: 8px; outline: none; transition: border-color 0.2s; box-sizing: border-box; }
+        input[type="text"]:focus { border-color: #3b82f6; }
+
+        /* 表格样式 */
+        .table-container { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e5e7eb; font-size: 14px; }
+        th { background-color: #f9fafb; font-weight: 600; color: #4b5563; }
+        tr:hover { background-color: #f3f4f6; }
+        
+        .phone { color: #2563eb; font-weight: 600; font-family: monospace; font-size: 15px; cursor: pointer; }
+        .unit-tag { background-color: #dbeafe; color: #1e40af; padding: 2px 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; display: inline-block; cursor: pointer; }
+        
+        .data-section { margin-top: 40px; border-top: 2px dashed #e5e7eb; padding-top: 20px; }
+        details { cursor: pointer; color: #6b7280; }
+        textarea { width: 100%; height: 150px; margin-top: 10px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-family: monospace; font-size: 12px; }
+        button { background-color: #10b981; color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; margin-top: 10px; font-size: 14px; }
+        .duty-phone { color: #ef4444; font-size: 13px; display: block; margin-top: 4px; }
+    </style>
+</head>
+<body>
+
+<div id="loginOverlay">
+    <div class="login-box">
+        <h2 style="margin-top:0">内部查询系统</h2>
+        <p style="color:#666; font-size:14px">请输入访问密码</p>
+        <input type="password" id="passwordInput" class="login-input" placeholder="输入密码">
+        <button onclick="checkPassword()" class="login-btn">进入系统</button>
+        <p id="errorMsg" style="color:red; font-size:12px; display:none; margin-top:10px;">密码错误</p>
+    </div>
+</div>
+
+<div class="container" id="mainApp">
+    <h1>📞 通讯录查询系统</h1>
+
+    <div class="search-box">
+        <input type="text" id="searchInput" placeholder="🔍 输入姓名、单位或手机号..." onkeyup="filterData()">
+    </div>
+
+    <div class="table-container">
+        <table id="resultTable">
+            <thead>
+                <tr>
+                    <th style="width: 25%">单位</th>
+                    <th style="width: 20%">姓名</th>
+                    <th style="width: 25%">职务</th>
+                    <th style="width: 30%">号码</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+        <div id="emptyState" style="text-align: center; color: #9ca3af; padding: 40px; display:none">没有找到相关结果</div>
+        <div id="initHint" style="text-align: center; color: #9ca3af; padding: 40px;">请在下方“数据管理”中粘贴CSV数据</div>
+    </div>
+
+    <div class="data-section">
+        <details>
+            <summary>⚙️ 数据管理 (点击展开/粘贴CSV数据)</summary>
+            <textarea id="csvInput" placeholder="在此处粘贴CSV数据..."></textarea>
+            <button onclick="loadData()">加载/保存数据</button>
+            <button onclick="clearData()" style="background-color: #ef4444; margin-left: 10px;">清空数据</button>
+        </details>
+    </div>
+</div>
+
+<script>
+    // ================= 配置区域 =================
+    // 为了简单，密码写在代码里。如果需要更高安全性，需要后端服务。
+    // 您可以修改下面的 '123456' 为您想要的密码
+    const ACCESS_PASSWORD = '8353275'; 
+    // ===========================================
+
+    let allContacts = [];
+
+    function checkPassword() {
+        const input = document.getElementById('passwordInput').value;
+        if (input === ACCESS_PASSWORD) {
+            document.getElementById('loginOverlay').style.display = 'none';
+            document.getElementById('mainApp').style.display = 'block';
+            // 尝试加载数据
+            const savedData = localStorage.getItem('phonebookData');
+            if (savedData) {
+                document.getElementById('csvInput').value = savedData;
+                parseAndLoad(savedData);
+            }
+        } else {
+            document.getElementById('errorMsg').style.display = 'block';
+        }
+    }
+
+    function loadData() {
+        const rawData = document.getElementById('csvInput').value;
+        if (!rawData.trim()) { alert("请先粘贴数据！"); return; }
+        localStorage.setItem('phonebookData', rawData);
+        parseAndLoad(rawData);
+        alert("数据加载成功！");
+    }
+
+    function clearData() {
+        if(confirm('确定要清空所有数据吗？')) {
+            localStorage.removeItem('phonebookData');
+            document.getElementById('csvInput').value = '';
+            allContacts = [];
+            renderTable([]);
+            document.getElementById('initHint').style.display = 'block';
+        }
+    }
+
+    function parseAndLoad(csvText) {
+        allContacts = [];
+        const lines = csvText.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+            let line = lines[i].trim();
+            if (!line || line.includes("单位,姓名") || line.includes("Name,Unit")) continue;
+            const parts = line.split(',');
+            if (parts.length >= 4) {
+                const clean = (str) => str ? str.replace(/"/g, '').trim() : '';
+                allContacts.push({ 
+                    unit: clean(parts[0]), name: clean(parts[1]), 
+                    job: clean(parts[2]), mobile: clean(parts[3]), 
+                    duty: parts.length > 4 ? clean(parts[4]) : '' 
+                });
+            }
+        }
+        document.getElementById('initHint').style.display = 'none';
+        renderTable(allContacts);
+    }
+
+    function renderTable(data) {
+        const tbody = document.getElementById('tableBody');
+        tbody.innerHTML = '';
+        if (data.length === 0 && allContacts.length > 0) {
+            document.getElementById('emptyState').style.display = 'block';
+            return;
+        }
+        document.getElementById('emptyState').style.display = 'none';
+        const displayData = data.slice(0, 100);
+        displayData.forEach(item => {
+            const row = document.createElement('tr');
+            let dutyHtml = item.duty ? `<span class="duty-phone">☎️ 值班: ${item.duty}</span>` : '';
+            row.innerHTML = `<td><span class="unit-tag" onclick="searchByUnit('${item.unit}')">${item.unit}</span>${dutyHtml}</td>
+                <td><strong>${item.name}</strong></td><td>${item.job}</td><td><a href="tel:${item.mobile}" class="phone">${item.mobile}</a></td>`;
+            tbody.appendChild(row);
+        });
+    }
+
+    function filterData() {
+        const query = document.getElementById('searchInput').value.toLowerCase().trim();
+        if (!query) { renderTable(allContacts); return; }
+        const filtered = allContacts.filter(item => 
+            (item.name && item.name.toLowerCase().includes(query)) ||
+            (item.unit && item.unit.toLowerCase().includes(query)) ||
+            (item.job && item.job.toLowerCase().includes(query)) ||
+            (item.mobile && item.mobile.includes(query))
+        );
+        renderTable(filtered);
+    }
+
+    function searchByUnit(unitName) {
+        document.getElementById('searchInput').value = unitName;
+        filterData();
+    }
+</script>
+</body>
+</html>
